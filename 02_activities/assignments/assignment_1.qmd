@@ -19,92 +19,259 @@ Before fitting any models, it is essential to understand the data. Use R or bash
 
 (i) Read the .fam file. How many samples does the dataset contain?
 
-```         
-# Your answer here...
+```{r setup, include=FALSE}
+# Set up a consistent path for all chunks of code
+knitr::opts_knit$set(root.dir = normalizePath("../../"))
+```
+
+```{r, message=FALSE, warning=FALSE, results='hide'}
+
+library(data.table)
+library(ggplot2)
+library(seqminer)
+library(HardyWeinberg)
+library(dplyr)
+```
+
+```{bash}         
+pwd
+head ./02_activities/data/gwa.qc.A1.fam
+
+wc -l ./02_activities/data/gwa.qc.A1.fam 
+```
+
+```
+Dataset contains 4000 samples.
 ```
 
 (ii) What is the 'variable type' of the response variable (i.e.Continuous or binary)?
 
-```         
-# Your answer here...
+```{r} 
+fam <- fread("./02_activities/data/gwa.qc.A1.fam")
+
+summary(fam$V6)
+```
+
+```
+Response variable is continuous
 ```
 
 (iii) Read the .bim file. How many SNPs does the dataset contain?
 
-```         
-# Your answer here...
+```{bash}
+pwd
+head ./02_activities/data/gwa.qc.A1.bim
+
+wc -l ./02_activities/data/gwa.qc.A1.bim
 ```
+
+```
+There are 101,083 SNPs in the dataset
+```
+
 
 #### Question 2: Allele Frequency Estimation
 
 (i) Load the genotype matrix for SNPs rs1861, rs3813199, rs3128342, and rs11804831 using additive coding. What are the allele frequencies (AFs) for these four SNPs?
 
-```         
-# Your code here...
+```{bash,results='hide',message=FALSE, warning=FALSE}
+
+## Create SNP list file 
+printf "%s\n" rs1861 rs3813199 rs3128342 rs11804831 > ./02_activities/data/snplist.A1.txt
+
+## Extract subset of SNPS to genotype matrix
+plink2 --bfile ./02_activities/data/gwa.qc.A1 --extract ./02_activities/data/snplist.A1.txt --recode A --out ./02_activities/data/geno_A1_additive
+
+##Look at top few rows of data
+head ./02_activities/data/geno_A1_additive.raw
+```
+
+Allele Frequencies
+
+```{bash,results='hide',message=FALSE, warning=FALSE}
+
+## Extract subset of SNPS to calculate allele freq
+plink2 --bfile ./02_activities/data/gwa.qc.A1 \
+--extract ./02_activities/data/snplist.A1.txt \
+--freq \
+--out ./02_activities/data/gwa_qc_A1_freq
+
+```
+
+View frequency table: gwa_qc_A1_freq.afreq includes columns for SNP, chromosome, allele counts, MAF.
+
+```{r,message=FALSE, warning=FALSE}
+freq_A1 <- fread("./02_activities/data/gwa_qc_A1_freq.afreq")
+head(freq_A1)
+```
+
+```
+## Alternate Allele Frequencies are outlined below
+ID            ALT_FREQS 
+rs3813199     0.0569126 
+rs11804831    0.154341 
+rs3128342     0.305121  
+rs1861        0.0539859 
 ```
 
 (ii) What are the minor allele frequencies (MAFs) for these four SNPs?
 
-```         
-# Your code here...
+```
+Because all ALT allele frequencies are < 0.5, the ALT allele is the minor allele for each SNP. Therefore, ALT_FREQS are also the minor allele frequencies.
 ```
 
 #### Question 3: Hardy–Weinberg Equilibrium (HWE) Test
 
 (i) Conduct the Hardy–Weinberg Equilibrium (HWE) test for all SNPs in the .bim file. Then, load the file containing the HWE p-value results and display the first few rows of the resulting data frame.
 
-```         
-# Your code here...
+```{bash,results='hide',message=FALSE, warning=FALSE}
+##Create file with HWE p-values for each SNP
+plink2 --bfile ./02_activities/data/gwa.qc.A1 --hardy --out ./02_activities/data/gwa_qc_hwe_A1
 ```
+
+```{r,message=FALSE, warning=FALSE}
+# View HWE results
+hwe_A1 <- fread("./02_activities/data/gwa_qc_hwe_A1.hardy")
+
+head(hwe_A1)
+```
+
 
 (ii) What are the HWE p-values for SNPs rs1861, rs3813199, rs3128342, and rs11804831?
 
-```         
-# Your code here...
+```{bash,results='hide',message=FALSE, warning=FALSE}
+##Create file with HWE p-values for SNPs rs1861, rs3813199, rs3128342, and rs11804831?
+plink2 --bfile ./02_activities/data/gwa.qc.A1 --extract ./02_activities/data/snplist.A1.txt --hardy --out ./02_activities/data/gwa_qc_hwe_A1sub
 ```
+
+```{r,message=FALSE, warning=FALSE}
+# View HWE results
+hwe_A1sub <- fread("./02_activities/data/gwa_qc_hwe_A1sub.hardy")
+head(hwe_A1sub)
+```
+
+```
+## The p-values for the HWE test are listed below for each SNP
+  SNP         P-value
+ rs3813199   1.000000
+ rs11804831  0.113354
+ rs3128342   0.330273
+ rs1861      0.274719
+ ```
 
 #### Question 4: Genetic Association Test
 
 (i) Conduct a linear regression to test the association between SNP rs1861 and the phenotype. What is the p-value?
 
-```         
-# Your code here...
+```{r}
+# Load genotype data
+geno_A2 <- fread("./02_activities/data/geno_A1_additive.raw")  
+
+geno_A2 <- geno_A2[!is.na(PHENOTYPE) & !is.na(rs1861_C), ]
+head(geno_A2)
+```
+
+```{r,message=FALSE, warning=FALSE}
+#Pick SNP rs1861
+table(geno_A2$rs1861_C)
+freq_A1[freq_A1$ID=='rs1861',]
+
+## The C allele is the major allele, with frequency 1 - 0.0539859. Therefore, most samples have genotype coded as 2 rather than 0.
+```
+
+```{r,message=FALSE, warning=FALSE}
+
+# Fit linear regression model
+modA1_1 <- lm(PHENOTYPE ~ rs1861_C, data = geno_A2)
+
+# View model summary
+summary(modA1_1)
+##table(geno_A2$rs1861_C)
+```
+
+```
+## P-value is <2e-16
 ```
 
 (ii) How would you interpret the beta coefficient from this regression?
 
-```         
-# Your answer here...
+```
+## The beta coefficient (0.97382) represents the expected change in the phenotype for each additional copy of the C allele at SNP rs1861. Because the genotype is coded additively (0, 1, or 2 copies of the C allele), the model estimates that the phenotype increases on average by approximately 0.97 units for each additional copy of the C allele.
 ```
 
 (iii) Plot the scatterplot of phenotype versus the genotype of SNP rs1861. Add the regression line to the plot.
 
-```         
-# Your code here...
+```{r}
+
+p1 <- ggplot(data = geno_A2, mapping = aes(x = rs1861_C, y = PHENOTYPE)) +
+geom_point(col = "blue") +
+labs( title = "Linear Regression: Phenotype ~ Genotype", x = "Genotype (0, 1, 2)" , y = "Phenotype") +
+geom_smooth(
+  mapping = aes(x = rs1861_C, y = PHENOTYPE),
+  method = "lm",
+  color = "red",
+  linewidth = 1.2)+
+  scale_x_continuous(
+  breaks = c(0, 1, 2),
+  limits = c(0, 2)) 
+
+print(p1)
+ggsave("./02_activities/data/plot1_A2.png", plot = p1, width = 7, height = 5, dpi = 300)
+
 ```
+
 
 (iv) Convert the genotype coding for rs1861 to recessive coding.
 
-```         
-# Your code here...
+```{r}
+geno_A2_rec <- geno_A2 ##make a copy
+geno_A2_rec$rs1861_C <- ifelse(geno_A2_rec$rs1861_C == 2, 1, 0)  ##Convert to recessive coding.
 ```
+
 
 (v) Conduct a linear regression to test the association between the recessive-coded rs1861 and the phenotype. What is the p-value?
 
-```         
-# Your code here...
+```{r,message=FALSE, warning=FALSE}
+
+# Fit linear regression model
+modA1_2 <- lm(PHENOTYPE ~ rs1861_C, data = geno_A2_rec)
+
+# View model summary
+summary(modA1_2)
+##table(geno_A2_rec$rs1861_C)
+```
+
+```
+## The p-value is < 2e-16
 ```
 
 (vi) Plot the scatterplot of phenotype versus the recessive-coded genotype of rs1861. Add the regression line to the plot.
 
-```         
-# Your code here...
+```{r}         
+
+p2 <- ggplot(data = geno_A2_rec, mapping = aes(x = rs1861_C, y = PHENOTYPE)) +
+geom_point(col = "blue") +
+labs( title = "Linear Regression: Phenotype ~ Genotype", x = "Genotype (0, 1)" , y = "Phenotype") +
+geom_smooth(
+  mapping = aes(x = rs1861_C, y = PHENOTYPE),
+  method = "lm",
+  color = "red",
+  linewidth = 1.2)+
+  scale_x_continuous(
+  breaks = c(0, 1),
+  limits = c(0, 1))
+
+print(p2)
+ggsave("./02_activities/data/plot2_A2.png", plot = p2, width = 7, height = 5, dpi = 300)
+
 ```
+
 
 (vii) Which model fits better? Justify your answer.
 
 ```         
-# Your answer here...
+# The additive model fits the data better. The additive model has a higher adjusted R-squared (0.08901) compared with the recessive model (0.08559), indicating that it explains slightly more variation in the phenotype. The residual standard error is also slightly lower for the additive model. 
+Because the additive model uses the full genotype information (0, 1, and 2 copies of the allele), it retains more information than the recessive model, which collapses the data into two categories (0 or 1).
 ```
 
 ### Criteria
